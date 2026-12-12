@@ -5,7 +5,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 final class LivingDocsRouteProbeController {
-    @GetMapping("/livingdocs/route-probe-v2")
+    @GetMapping("/livingdocs/route-probe-v1")
     public String probeStatus() {
         return "ok";
     }
