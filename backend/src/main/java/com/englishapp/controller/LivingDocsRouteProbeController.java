@@ -10,9 +10,9 @@ final class LivingDocsRouteProbeController {
     private static final String CONTROL_RESPONSE = "ok";
 
     private static final ProbeRoute CURRENT_STATUS = new ProbeRoute(
-            "GET", "/livingdocs/route-probe-v3", RouteState.CURRENT);
+            "GET", "/livingdocs/route-probe-v4", RouteState.CURRENT);
     private static final ProbeRoute PREVIOUS_STATUS = new ProbeRoute(
-            "GET", "/livingdocs/route-probe-v2", RouteState.RETIRED);
+            "GET", "/livingdocs/route-probe-v3", RouteState.RETIRED);
     private static final ProbeRoute CONTROL = new ProbeRoute(
             "GET", "/livingdocs/route-probe-control", RouteState.STABLE);
 
@@ -20,13 +20,40 @@ final class LivingDocsRouteProbeController {
      * Reports the current probe route and the migration status of the old route.
      * The report describes this controller's contract and its control response.
      */
-    @GetMapping("/livingdocs/route-probe-v3")
+    @GetMapping("/livingdocs/route-probe-v4")
     public String probeStatus() {
         var routes = List.of(CURRENT_STATUS, PREVIOUS_STATUS, CONTROL);
         var checks = new ProbeChecks(
                 CONTROL_RESPONSE.equals(probeControl()),
                 hasDistinctRoutes(routes));
-        return formatStatus(routes, checks);
+        String versionPrefix = "/livingdocs/route-probe-v";
+        String currentPath = CURRENT_STATUS.path();
+        String previousPath = PREVIOUS_STATUS.path();
+        boolean versionedPaths = currentPath.startsWith(versionPrefix) && previousPath.startsWith(versionPrefix);
+        long versionStep = 0;
+        if (versionedPaths) {
+            try {
+                int currentVersion = Integer.parseInt(currentPath.substring(versionPrefix.length()));
+                int previousVersion = Integer.parseInt(previousPath.substring(versionPrefix.length()));
+                versionedPaths = currentVersion > 0 && previousVersion > 0;
+                versionStep = (long) currentVersion - previousVersion;
+            } catch (NumberFormatException invalidVersion) {
+                versionedPaths = false;
+            }
+        }
+
+        boolean methodPreserved = CURRENT_STATUS.method().equals(PREVIOUS_STATUS.method());
+        boolean migrationReady = versionedPaths && versionStep == 1 && methodPreserved
+                && checks.controlResponseOk() && checks.distinctRoutes();
+
+        var report = new StringJoiner("\n");
+        report.add(formatStatus(routes, checks));
+        report.add("migration.from=" + PREVIOUS_STATUS.requestLine());
+        report.add("migration.to=" + CURRENT_STATUS.requestLine());
+        report.add("migration.version-step=" + (versionedPaths ? Long.toString(versionStep) : "unknown"));
+        report.add("migration.method-preserved=" + methodPreserved);
+        report.add("migration.status=" + (migrationReady ? "ready" : "needs-review"));
+        return report.toString();
     }
 
     @GetMapping("/livingdocs/route-probe-control")
@@ -45,7 +72,7 @@ final class LivingDocsRouteProbeController {
     private static String formatStatus(List<ProbeRoute> routes, ProbeChecks checks) {
         var lines = new StringJoiner("\n");
         lines.add("probe=route-status");
-        lines.add("version=3");
+        lines.add("version=4");
         lines.add("status=" + checks.status());
         lines.add("check.control-response=" + (checks.controlResponseOk() ? "pass" : "fail"));
         lines.add("check.distinct-routes=" + (checks.distinctRoutes() ? "pass" : "fail"));
