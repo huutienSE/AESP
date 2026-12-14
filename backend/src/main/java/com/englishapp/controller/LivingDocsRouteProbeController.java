@@ -10,9 +10,9 @@ final class LivingDocsRouteProbeController {
     private static final String CONTROL_RESPONSE = "ok";
 
     private static final ProbeRoute CURRENT_STATUS = new ProbeRoute(
-            "GET", "/livingdocs/route-probe-v4", RouteState.CURRENT);
+            "GET", "/livingdocs/route-probe-v5", RouteState.CURRENT);
     private static final ProbeRoute PREVIOUS_STATUS = new ProbeRoute(
-            "GET", "/livingdocs/route-probe-v3", RouteState.RETIRED);
+            "GET", "/livingdocs/route-probe-v4", RouteState.RETIRED);
     private static final ProbeRoute CONTROL = new ProbeRoute(
             "GET", "/livingdocs/route-probe-control", RouteState.STABLE);
 
@@ -20,7 +20,7 @@ final class LivingDocsRouteProbeController {
      * Reports the current probe route and the migration status of the old route.
      * The report describes this controller's contract and its control response.
      */
-    @GetMapping("/livingdocs/route-probe-v4")
+    @GetMapping("/livingdocs/route-probe-v5")
     public String probeStatus() {
         var routes = List.of(CURRENT_STATUS, PREVIOUS_STATUS, CONTROL);
         var checks = new ProbeChecks(
@@ -72,7 +72,7 @@ final class LivingDocsRouteProbeController {
     private static String formatStatus(List<ProbeRoute> routes, ProbeChecks checks) {
         var lines = new StringJoiner("\n");
         lines.add("probe=route-status");
-        lines.add("version=4");
+        lines.add("version=5");
         lines.add("status=" + checks.status());
         lines.add("check.control-response=" + (checks.controlResponseOk() ? "pass" : "fail"));
         lines.add("check.distinct-routes=" + (checks.distinctRoutes() ? "pass" : "fail"));
