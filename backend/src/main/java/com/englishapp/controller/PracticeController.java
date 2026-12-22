@@ -13,13 +13,12 @@ import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/user/practice")
 
 public class PracticeController {
 
     private final PracticeService practiceService;
 
-    @PostMapping("/start")
+    @PostMapping("/api/user/practice/start")
     public ApiResponse<StartPracticeResponse> startPractice(@RequestBody StartPracticeRequest request, @AuthenticationPrincipal UserPrincipal userPrincipal) {
 
         StartPracticeResponse response = practiceService.startPractice(request.getTopicId(), userPrincipal.getUserId());
@@ -27,7 +26,7 @@ public class PracticeController {
         return new ApiResponse<>(true, response, "Start practice successfully");
     }
 
-    @PostMapping("/{sessionId}/answers")
+    @PostMapping("/api/user/practice/{sessionId}/answers")
     public ApiResponse<PracticeQuestionDetailResponse> answerQuestion(@PathVariable Integer sessionId, @RequestBody AnswerRequest request, @AuthenticationPrincipal UserPrincipal userPrincipal) {
 
         PracticeQuestionDetailResponse response = practiceService.answerQuestion(userPrincipal.getUserId(), sessionId, request);
@@ -35,7 +34,7 @@ public class PracticeController {
         return new ApiResponse<>(true, response, "Answer question successfully");
     }
 
-    @PostMapping("/commit")
+    @PostMapping("/api/user/practice/commit")
     public ApiResponse<CommitPracticeResponse> commitPractice(@RequestBody CommitPracticeRequest request, @AuthenticationPrincipal UserPrincipal userPrincipal) {
 
         CommitPracticeResponse response = practiceService.commitPractice(request, userPrincipal.getUserId());
@@ -43,7 +42,7 @@ public class PracticeController {
         return new ApiResponse<>(true, response, "Commit practice successfully");
     }
 
-    @GetMapping("/history")
+    @GetMapping("/api/user/practice/history")
     public ApiResponse<List<PracticeHistoryResponse>> getHistory(@AuthenticationPrincipal UserPrincipal userPrincipal) {
         List<PracticeHistoryResponse> practiceHistoryResponseList = practiceService.getPracticeHistory(userPrincipal.getUserId());
 
@@ -51,7 +50,7 @@ public class PracticeController {
 
     }
 
-    @GetMapping("/session/{sessionId}")
+    @GetMapping("/api/user/practice/session/{sessionId}")
     public ApiResponse<PracticeSessionDetailResponse> getSessionDetail(@PathVariable Integer sessionId,
                                                                        @AuthenticationPrincipal UserPrincipal userPrincipal) {
 
