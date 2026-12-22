@@ -18,6 +18,13 @@ public class PracticeController {
 
     private final PracticeService practiceService;
 
+    @GetMapping("/api/user/practice/in-progress")
+    public ApiResponse<ResumablePracticeResponse> getInProgressPractice(
+            @RequestParam Integer topicId, @AuthenticationPrincipal UserPrincipal userPrincipal) {
+        var session = practiceService.getInProgressPractice(topicId, userPrincipal.getUserId());
+        return new ApiResponse<>(true, session, "In-progress practice lookup completed");
+    }
+
     @PostMapping("/api/user/practice/start")
     public ApiResponse<StartPracticeResponse> startPractice(@RequestBody StartPracticeRequest request, @AuthenticationPrincipal UserPrincipal userPrincipal) {
 

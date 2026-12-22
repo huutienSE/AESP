@@ -10,6 +10,8 @@ import java.util.List;
 
 public interface PracticeService {
 
+    ResumablePracticeResponse getInProgressPractice(Integer topicId, Integer userId);
+
     List<PracticeHistoryResponse> getPracticeHistory(Integer userId);
 
     PracticeSessionDetailResponse getSessionDetail(Integer sessionId,
