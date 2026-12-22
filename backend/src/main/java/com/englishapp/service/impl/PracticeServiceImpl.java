@@ -49,6 +49,28 @@ public class PracticeServiceImpl implements PracticeService {
 
     private final AIService aiService;
 
+    @Override
+    @Transactional(readOnly = true)
+    public ResumablePracticeResponse getInProgressPractice(Integer topicId, Integer userId) {
+        return practiceSessionRepository
+                .findFirstByUser_UserIdAndTopic_TopicIdAndSessionTypeAndEndedTimeIsNullOrderByStartedTimeDescSessionIdDesc(
+                        userId, topicId, SessionType.PRACTICE)
+                .map(session -> {
+                    Integer sessionId = session.getSessionId();
+                    // Older sessions store question membership but no order within a difficulty level.
+                    List<Question> questions = practiceQuestionRepository.findBySession_SessionId(sessionId).stream()
+                            .map(PracticeQuestion::getQuestion)
+                            .sorted(Comparator.comparing(Question::getDifficultyLevel,
+                                            Comparator.nullsLast(Comparator.naturalOrder()))
+                                    .thenComparing(Question::getQuestionId))
+                            .toList();
+                    List<PracticeQuestionDetailResponse> answers = practiceAnswerRepository.findBySessionWithDetails(sessionId)
+                            .stream().map(PracticeServiceImpl::toAnswerDetail).toList();
+                    return new ResumablePracticeResponse(sessionId, session.getTopic().getTopicName(),
+                            practiceMapper.toPracticeQuestionResponses(questions), answers);
+                })
+                .orElse(null);
+    }
 
     @Override
     public List<PracticeHistoryResponse> getPracticeHistory(Integer userId) {
@@ -79,23 +101,8 @@ public class PracticeServiceImpl implements PracticeService {
 
         List<PracticeAnswer> answers = practiceAnswerRepository.findBySessionWithDetails(sessionId);
 
-        List<PracticeQuestionDetailResponse> questions = answers.stream().map(answer -> {
-
-            PracticeQuestionDetailResponse res = new PracticeQuestionDetailResponse();
-
-            res.setQuestionId(answer.getPracticeQuestion().getQuestion().getQuestionId());
-
-            res.setQuestion(answer.getPracticeQuestion().getQuestion().getDescription());
-
-            res.setUserAnswer(answer.getUserAnswer());
-
-            if (answer.getFeedback() != null) {
-                res.setFeedback(answer.getFeedback().getFeedbackText());
-                res.setScore(answer.getFeedback().getOverallScore());
-            }
-
-            return res;
-        }).toList();
+        List<PracticeQuestionDetailResponse> questions = answers.stream()
+                .map(PracticeServiceImpl::toAnswerDetail).toList();
 
         PracticeSessionDetailResponse res = new PracticeSessionDetailResponse();
         res.setSessionId(session.getSessionId());
@@ -104,6 +111,19 @@ public class PracticeServiceImpl implements PracticeService {
         res.setQuestions(questions);
 
         return res;
+    }
+
+    private static PracticeQuestionDetailResponse toAnswerDetail(PracticeAnswer answer) {
+        Question question = answer.getQuestion();
+        var response = new PracticeQuestionDetailResponse();
+        response.setQuestionId(question.getQuestionId());
+        response.setQuestion(question.getDescription());
+        response.setUserAnswer(answer.getUserAnswer());
+        if (answer.getFeedback() != null) {
+            response.setFeedback(answer.getFeedback().getFeedbackText());
+            response.setScore(answer.getFeedback().getOverallScore());
+        }
+        return response;
     }
 
     @Transactional

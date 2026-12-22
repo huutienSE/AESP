@@ -6,8 +6,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface PracticeSessionRepository extends JpaRepository<PracticeSession, Integer> {
+
+    Optional<PracticeSession> findFirstByUser_UserIdAndTopic_TopicIdAndSessionTypeAndEndedTimeIsNullOrderByStartedTimeDescSessionIdDesc(
+            Integer userId, Integer topicId, SessionType sessionType);
 
     @Query("""
     SELECT s FROM PracticeSession s
