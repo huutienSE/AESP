@@ -2,6 +2,14 @@ import { apiClient } from "./client.js";
 
 /** Learner practice sessions: /user/practice* */
 export const practiceService = {
+  getInProgress: async (topicId, signal) => {
+    const response = await apiClient.get("/user/practice/in-progress", {
+      params: { topicId },
+      signal,
+    });
+    return response.data;
+  },
+
   /** POST /user/practice/start — tạo session, nhận 10 câu ngẫu nhiên */
   start: async (topicId) => {
     const response = await apiClient.post("/user/practice/start", { topicId });

@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useNavigate } from "react-router-dom";
-import { topicService, practiceService } from "../../services";
+import { practiceService } from "../../services";
 import { PageLoading, PageInlineError } from "../../components/learner/layout/PageStates.jsx";
 import { getEnvelopeError, getHttpAwareErrorMessage } from "../../utils/apiError.js";
 import { getSpeechRecognition, isSpeechRecognitionSupported } from "../../utils/speechRecognition.js";
 import ActionButton from "../../components/common/ActionButton.jsx";
 import ScoreBadge from "../../components/learner/session/ScoreBadge.jsx";
+import PracticeSessionChooser from "../../components/learner/practice/PracticeSessionChooser.jsx";
+import { getNextUnansweredIndex } from "../../utils/practiceProgress.js";
 
-const PracticeSession = () => {
-  const { topicId } = useParams();
+const PracticeSession = ({ topicId }) => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [topic, setTopic] = useState(location.state?.topic ?? null);
+  const [topicName, setTopicName] = useState(location.state?.topic?.topicName ?? "");
+  const [resumableSession, setResumableSession] = useState(null);
+  const [answersByQuestionId, setAnswersByQuestionId] = useState({});
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [sessionId, setSessionId] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [step, setStep] = useState("loading"); // "loading", "question", "feedback", "result"
+  const [step, setStep] = useState("loading");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -75,22 +79,58 @@ const PracticeSession = () => {
     };
   }, []);
 
-  const initSession = async () => {
-    setStep("loading");
-    setError(null);
-    try {
-      let loadedTopic = topic;
-      if (!loadedTopic) {
-        const topicRes = await topicService.getTopicById(topicId);
-        if (topicRes.success) {
-          loadedTopic = topicRes.data;
-          setTopic(loadedTopic);
-        } else {
-          setError("Không thể tải thông tin chủ đề.");
+  useEffect(() => {
+    const controller = new AbortController();
+    const lookup = async () => {
+      try {
+        const response = await practiceService.getInProgress(Number(topicId), controller.signal);
+        if (controller.signal.aborted) return;
+        const envelopeError = getEnvelopeError(response, "Không thể kiểm tra phiên đang dở.");
+        if (envelopeError) {
+          setError(envelopeError);
           return;
         }
+        setResumableSession(response.data ?? null);
+        setStep("choose");
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(getHttpAwareErrorMessage(err, "Không thể kiểm tra phiên đang dở."));
+        }
       }
+    };
+    lookup();
+    return () => controller.abort();
+  }, [topicId, lookupAttempt]);
 
+  const activateSession = (session) => {
+    if (!session?.sessionId || !session.questions?.length) {
+      setError("Phiên luyện tập chưa có câu hỏi.");
+      return;
+    }
+    const savedAnswers = Object.fromEntries((session.answers ?? []).map((answer) => [answer.questionId, answer]));
+    const nextIndex = getNextUnansweredIndex(session.questions, savedAnswers);
+    const index = nextIndex === -1 ? session.questions.length - 1 : nextIndex;
+    setSessionId(session.sessionId);
+    setTopicName(session.topicName);
+    setQuestions(session.questions);
+    setAnswersByQuestionId(savedAnswers);
+    setCurrentIndex(index);
+    setFeedback(nextIndex === -1 ? savedAnswers[session.questions[index].questionId] : null);
+    setSummaryData(null);
+    setExpandedIndex(null);
+    setLiveText("");
+    setAnswerText("");
+    transcriptRef.current = "";
+    setError(null);
+    setStep(nextIndex === -1 ? "feedback" : "question");
+  };
+
+  const startNewSession = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+    setStep("choose");
+    try {
       const startRes = await practiceService.start(Number(topicId));
       const envelopeError = getEnvelopeError(startRes, "Không thể bắt đầu phiên luyện tập.");
       if (envelopeError) {
@@ -98,26 +138,13 @@ const PracticeSession = () => {
         return;
       }
 
-      if (startRes.success && startRes.data) {
-        const { sessionId: sId, questions: qList } = startRes.data;
-        if (!sId || !qList?.length) {
-          setError("Chưa có câu hỏi luyện tập nào được khởi tạo.");
-          return;
-        }
-        setSessionId(sId);
-        setQuestions(qList);
-        setStep("question");
-      } else {
-        setError("Không thể khởi tạo phiên luyện tập.");
-      }
+      activateSession(startRes.data);
     } catch (err) {
       setError(getHttpAwareErrorMessage(err, "Không thể bắt đầu phiên luyện tập."));
+    } finally {
+      setLoading(false);
     }
   };
-
-  useEffect(() => {
-    initSession();
-  }, [topicId]);
 
   const handleRecordStart = () => {
     const recognition = recognitionRef.current;
@@ -179,6 +206,7 @@ const PracticeSession = () => {
         return;
       }
       setFeedback(response.data);
+      setAnswersByQuestionId((current) => ({ ...current, [question.questionId]: response.data }));
       setLiveText("");
       setAnswerText("");
       transcriptRef.current = "";
@@ -190,14 +218,15 @@ const PracticeSession = () => {
     }
   };
 
+  const nextUnansweredIndex = getNextUnansweredIndex(questions, answersByQuestionId);
+
   const handleContinue = async () => {
-    const isLast = currentIndex >= questions.length - 1;
-    if (!isLast) {
+    if (nextUnansweredIndex !== -1) {
       setFeedback(null);
       setLiveText("");
       setAnswerText("");
       transcriptRef.current = "";
-      setCurrentIndex((i) => i + 1);
+      setCurrentIndex(nextUnansweredIndex);
       setStep("question");
       return;
     }
@@ -233,20 +262,6 @@ const PracticeSession = () => {
     }
   };
 
-  const handleRestart = () => {
-    setSessionId(null);
-    setQuestions([]);
-    setCurrentIndex(0);
-    setFeedback(null);
-    setSummaryData(null);
-    setExpandedIndex(null);
-    setLiveText("");
-    setAnswerText("");
-    transcriptRef.current = "";
-    setError(null);
-    initSession();
-  };
-
   if (step === "loading") {
     if (error) {
       return (
@@ -257,11 +272,31 @@ const PracticeSession = () => {
           >
             ← Quay lại chi tiết chủ đề
           </Link>
-          <PageInlineError message={error} onRetry={initSession} />
+          <PageInlineError message={error} onRetry={() => {
+            setError(null);
+            setLookupAttempt((attempt) => attempt + 1);
+          }} />
         </div>
       );
     }
     return <PageLoading message="Đang chuẩn bị phiên luyện tập..." />;
+  }
+
+  if (step === "choose") {
+    return (
+      <div className="max-w-3xl mx-auto py-8 space-y-4">
+        <Link to={`/practice/${topicId}`} className="text-sm text-indigo-400">
+          ← Quay lại chi tiết chủ đề
+        </Link>
+        {error && <PageInlineError message={error} />}
+        <PracticeSessionChooser
+          session={resumableSession}
+          onResume={() => activateSession(resumableSession)}
+          onStart={startNewSession}
+          starting={loading}
+        />
+      </div>
+    );
   }
 
   const currentQuestion = questions[currentIndex];
@@ -300,7 +335,7 @@ const PracticeSession = () => {
 
       <header className="text-center">
         <p className="text-zinc-500 text-sm uppercase tracking-wider mb-2">
-          Phiên luyện tập · {topic?.topicName}
+          Phiên luyện tập · {topicName}
         </p>
         {step !== "result" && (
           <h2 className="text-3xl font-bold text-white">
@@ -419,8 +454,8 @@ const PracticeSession = () => {
           </div>
 
           <div className="flex justify-center pt-2">
-            <ActionButton variant="add" size="lg" onClick={handleContinue}>
-              {currentIndex >= questions.length - 1 ? "Hoàn thành phiên luyện tập" : "Câu tiếp theo"}
+            <ActionButton variant="add" size="lg" onClick={handleContinue} disabled={loading}>
+              {nextUnansweredIndex === -1 ? "Hoàn thành phiên luyện tập" : "Câu tiếp theo"}
             </ActionButton>
           </div>
         </div>
@@ -439,7 +474,7 @@ const PracticeSession = () => {
                 Kết quả phiên luyện tập
               </span>
               <h3 className="text-3xl font-extrabold text-white leading-tight">
-                {topic?.topicName}
+                {topicName}
               </h3>
               
               <div className="flex justify-center py-4">
@@ -579,7 +614,10 @@ const PracticeSession = () => {
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-4 justify-center pt-2">
-            <ActionButton variant="add" size="lg" onClick={handleRestart}>
+              <ActionButton variant="add" size="lg" onClick={() => {
+                setResumableSession(null);
+                startNewSession();
+              }}>
               🔄 Luyện tập lại
             </ActionButton>
             <ActionButton variant="primary" size="lg" onClick={() => navigate("/history")}>
@@ -595,4 +633,7 @@ const PracticeSession = () => {
   );
 };
 
-export default PracticeSession;
+export default function PracticeSessionRoute() {
+  const { topicId } = useParams();
+  return <PracticeSession key={topicId} topicId={topicId} />;
+}
